@@ -230,11 +230,7 @@ void Avion::ActualizarOrbital(float dt) {
     }
 }
 
-void Avion::ActualizarVueloLibre(float dt) {
-    float objetivoGiro = 0.0f;
-    if (IsKeyDown(KEY_A)) objetivoGiro -= 90.0f;  
-    if (IsKeyDown(KEY_D)) objetivoGiro += 90.0f;
-
+void Avion::ActualizarVueloLibre(float dt, float objetivoGiro, float objetivoVertical, float velocidadTotal) {
     float aceleracionGiro = 6.0f; 
     rotacionVelocidad += (objetivoGiro - rotacionVelocidad) * std::min(1.0f, aceleracionGiro * dt);
     rotacionY += rotacionVelocidad * dt;
@@ -242,17 +238,11 @@ void Avion::ActualizarVueloLibre(float dt) {
     float bancoObjetivo = Clamp(-rotacionVelocidad * 0.35f, -35.0f, 35.0f);
     anguloBanco += (bancoObjetivo - anguloBanco) * std::min(1.0f, 5.0f * dt);
 
-    float velocidadTotal = velocidad;
-
     Vector3 direccion = { sinf(rotacionY * DEG2RAD) * velocidadTotal,
                           0,
                           cosf(rotacionY * DEG2RAD) * velocidadTotal };
     posicion.x += direccion.x * (dt * 60.0f); 
     posicion.z += direccion.z * (dt * 60.0f);
-
-    float objetivoVertical = 0.0f;
-    if (IsKeyDown(KEY_W)) objetivoVertical += 10.0f;
-    if (IsKeyDown(KEY_S)) objetivoVertical -= 10.0f;
 
     float aceleracionVertical = 9.0f;
     velocidadVertical += (objetivoVertical - velocidadVertical) * std::min(1.0f, aceleracionVertical * dt);
@@ -270,7 +260,9 @@ void Avion::Actualizar(float dt, Vector3 objetivoPos, bool objetivoExiste) {
     if (planetaActual) {
         ActualizarOrbital(dt);
     } else {
-        ActualizarVueloLibre(dt);
+        const float giro = 90.0f * (IsKeyDown(KEY_D) - IsKeyDown(KEY_A));
+        const float ascenso = 10.0f * (IsKeyDown(KEY_W) - IsKeyDown(KEY_S));
+        ActualizarVueloLibre(dt, giro, ascenso, velocidad);
     }
 
     trail[trailIndex] = posicion;
@@ -335,7 +327,7 @@ void Avion::Actualizar(float dt, Vector3 objetivoPos, bool objetivoExiste) {
         }), bombas.end());
 }
 
-void Avion::DibujarGeometriaProcedural() const {
+void Avion::DibujarGeometriaProcedural(Color color) const {
     float ancho = 2.0f * escala;
     float largo = 4.0f * escala;
     float grosor = 0.5f * escala;
@@ -347,23 +339,20 @@ void Avion::DibujarGeometriaProcedural() const {
     Vector3 leftBot  = { -ancho, -grosor, -largo };
     Vector3 rightBot = { ancho, -grosor, -largo };
 
-    Color colorNeon = (Color){ 255, 0, 255, 255 };
+    DrawTriangle3D(leftTop, noseTop, rightTop, color);
+    DrawTriangle3D(leftBot, rightBot, noseBot, color);
 
-    DrawTriangle3D(leftTop, noseTop, rightTop, colorNeon);
-    DrawTriangle3D(leftBot, rightBot, noseBot, colorNeon);
+    DrawTriangle3D(leftTop, leftBot, noseTop, color);
+    DrawTriangle3D(leftBot, noseBot, noseTop, color);
 
-    DrawTriangle3D(leftTop, leftBot, noseTop, colorNeon);
-    DrawTriangle3D(leftBot, noseBot, noseTop, colorNeon);
+    DrawTriangle3D(rightTop, noseTop, rightBot, color);
+    DrawTriangle3D(rightBot, noseBot, noseTop, color);
 
-    DrawTriangle3D(rightTop, noseTop, rightBot, colorNeon);
-    DrawTriangle3D(rightBot, noseBot, noseTop, colorNeon);
-
-    DrawTriangle3D(leftTop, rightTop, rightBot, colorNeon);
-    DrawTriangle3D(leftTop, rightBot, leftBot, colorNeon);
+    DrawTriangle3D(leftTop, rightTop, rightBot, color);
+    DrawTriangle3D(leftTop, rightBot, leftBot, color);
 }
 
-void Avion::Dibujar() {
-
+void Avion::DibujarCuerpo(Color color, bool silueta) const {
     rlPushMatrix();
         rlTranslatef(posicion.x, posicion.y, posicion.z);
         rlRotatef(rotacionY, 0,1,0);
@@ -372,17 +361,34 @@ void Avion::Dibujar() {
             rlRotatef(anguloBanco, 0,0,1);  
         }
 
-        if (modeloCargado) {
+        if (modeloCargado && !silueta) {
             DrawModel(
                     modelo,
                     {0.0f, 0.0f, 0.0f},
                     ESCALA_MODELO_AVION * escala,
-                    WHITE
+                    color
                     );
         } else {
-            DibujarGeometriaProcedural();
+            DibujarGeometriaProcedural(color);
         }
     rlPopMatrix();
+}
+
+void Avion::ColocarEnLaboratorio(Vector3 posicionInicial, float rumbo) {
+    posicion = posicionInicial;
+    rotacionY = rumbo;
+    rotacionVelocidad = 0;
+    velocidadVertical = 0;
+    anguloBanco = 0;
+    anguloPitch = 0;
+}
+
+void Avion::VolarEnLaboratorio(float dt, int giro, int ascenso, float velocidadMundo) {
+    ActualizarVueloLibre(dt, giro * 90.0f, ascenso * 10.0f, velocidadMundo / 60.0f);
+}
+
+void Avion::Dibujar() {
+    DibujarCuerpo(modeloCargado ? WHITE : MAGENTA, false);
 
     for (int i = 0; i < MAX_TRAIL - 1; i++) {
         int idx1 = (trailIndex + i) % MAX_TRAIL;

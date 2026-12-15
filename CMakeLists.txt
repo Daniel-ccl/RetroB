@@ -34,6 +34,14 @@ set(FUENTES_RETROB
     sam.cpp
     saturno.cpp
     ui.cpp
+    cueva/anillos.cpp
+    cueva/demostracion.cpp
+    cueva/simulacion.cpp
+    vision/laboratorio.cpp
+    vision/laboratorio_datos.cpp
+    vision/laboratorio_hud.cpp
+    vision/modelos.cpp
+    vision/sensor_movimiento.cpp
     efectos/destello_lanzamiento.cpp
     efectos/efectos_manager.cpp
     efectos/estela_misil.cpp

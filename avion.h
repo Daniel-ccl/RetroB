@@ -68,10 +68,10 @@ private:
 
     static constexpr float MISIL_RADIO_IMPACTO_INTERNO = 0.05f;
 
-    void ActualizarVueloLibre(float dt);
+    void ActualizarVueloLibre(float dt, float giro, float ascenso, float velocidadTotal);
     void ActualizarOrbital(float dt);
     void ActualizarBoost(float dt);
-    void DibujarGeometriaProcedural() const;
+    void DibujarGeometriaProcedural(Color color) const;
     void DibujarLineasDeVelocidad() const;
 
 public:
@@ -81,6 +81,9 @@ public:
     Avion& operator=(const Avion&) = delete;
     void Actualizar(float dt, Vector3 objetivoPos, bool objetivoExiste);
     void Dibujar();
+    void DibujarCuerpo(Color color, bool silueta) const;
+    void ColocarEnLaboratorio(Vector3 posicionInicial, float rumbo);
+    void VolarEnLaboratorio(float dt, int giro, int ascenso, float velocidadMundo);
     Vector3 GetPosicion() const;
     float GetRotacionY() const;
     bool GetBoosteando() const { return boosteando; }

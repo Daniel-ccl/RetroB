@@ -2,6 +2,8 @@
 #define LEVEL_DATA_H
 
 #include "raylib.h"
+#include "vision_config.h"
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,7 @@ struct LevelData {
     std::vector<Objective>   objetivos; 
     std::vector<PortalSpawn> portales;
     std::vector<PlanetSpawn> planetas;
+    std::optional<Vision::Configuracion> vision;
 };
 
 #endif

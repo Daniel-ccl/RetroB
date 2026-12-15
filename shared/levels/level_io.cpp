@@ -3,6 +3,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <algorithm>
+#include <stdexcept>
 
 static std::unordered_map<std::string, std::string> ParseTokens(const std::string& linea) {
     std::unordered_map<std::string, std::string> tokens;
@@ -96,6 +97,24 @@ bool Cargar(const std::string& ruta, LevelData& out) {
             out.jugadorSpawn = { GetF(t,"x"), GetF(t,"y"), GetF(t,"z") };
             out.jugadorRotacion = GetF(t, "rot");
         }
+        else if (cmd == "VISION") {
+            Vision::Configuracion cfg;
+            try {
+                cfg.ancho = GetI(t, "ancho", cfg.ancho);
+                cfg.alto = GetI(t, "alto", cfg.alto);
+                cfg.pasoMuestreo = GetI(t, "paso", cfg.pasoMuestreo);
+                cfg.semilla = GetI(t, "semilla", cfg.semilla);
+                cfg.contraste = GetI(t, "contraste", cfg.contraste);
+                cfg.velocidad = GetF(t, "velocidad", cfg.velocidad);
+                cfg.posicionInicial = GetF(t, "inicio", cfg.posicionInicial);
+                const int oclusion = GetI(t, "oclusion", 0);
+                if (!Vision::Valida(cfg) || oclusion < 0 || oclusion > 1) return false;
+                cfg.oclusion = oclusion != 0;
+            } catch (const std::logic_error&) {
+                return false;
+            }
+            out.vision = cfg;
+        }
         else if (cmd == "ENEMY") {
             EnemySpawn e;
             e.id       = GetS(t, "id");
@@ -149,6 +168,13 @@ bool Guardar(const std::string& ruta, const LevelData& lvl) {
       << " y=" << lvl.jugadorSpawn.y
       << " z=" << lvl.jugadorSpawn.z
       << " rot=" << lvl.jugadorRotacion << "\n";
+
+    if (lvl.vision) {
+        const auto& cfg = *lvl.vision;
+        f << "VISION ancho=" << cfg.ancho << " alto=" << cfg.alto << " paso=" << cfg.pasoMuestreo
+          << " semilla=" << cfg.semilla << " velocidad=" << cfg.velocidad << " contraste=" << cfg.contraste
+          << " inicio=" << cfg.posicionInicial << " oclusion=" << cfg.oclusion << '\n';
+    }
 
     f << "\nTERRAIN_START\n";
     for (const auto& fila : lvl.alturas) {

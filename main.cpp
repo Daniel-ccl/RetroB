@@ -1,3 +1,4 @@
+#include "cueva/demostracion.h"
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -13,6 +14,7 @@
 #include "pausa_decoracion.h"
 #include "notificaciones.h"
 #include "hud.h"
+#include "vision/laboratorio.h"
 #include "ui.h"
 #include "enemy.h"
 #include "levels/level_data.h"
@@ -20,10 +22,13 @@
 #include "efectos/efectos_manager.h"
 #include "ataque_enjambre.h"
 #include "postproceso_enjambre.h"
+#include <algorithm>
 #include <vector>
 #include <memory>
+#include <iostream>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 enum GameState { MENU, FREE_ROOM, LEVELS, LEVEL_SELECT, EDITOR, PAUSA };
 
@@ -85,7 +90,31 @@ static Vector3 EncontrarPosicionSam(const Mapa& mapa, Vector3 portalPlanoPos, Ve
     return { 30.0f, 0.0f, 30.0f };
 }
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string argumento = argc > 1 ? argv[1] : "";
+    if (argumento == "--fly-cave-check") return Cueva::Autoprueba() ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (argumento == "--fly-rings-check") return Cueva::Autoprueba(Cueva::Caverna::Anillos) ? EXIT_SUCCESS : EXIT_FAILURE;
+    const bool abrirAnillos = argumento == "--fly-rings";
+    const bool abrirCueva = argumento == "--fly-cave" || abrirAnillos;
+    const std::string rutaAnillos = "@fly-rings";
+    const std::string rutaCueva = "@fly-cave";
+    const bool datosVision = argumento == "--fly-datos";
+    const bool loteVision = datosVision || argumento == "--fly-demo-lote";
+    const bool repetirVision = argumento == "--fly-repetir";
+    if (repetirVision && argc != 3) {
+        std::cerr << "Uso: ./RetroB --fly-repetir ruta/repeticion.txt\n";
+        return EXIT_FAILURE;
+    }
+    const char* rutaFly = "Levels_editor/levels/fly_demonstration.lvl";
+    if (argumento == "--fly-paridad") {
+        if (argc < 3 || argc > 4) {
+            std::cerr << "Uso: ./RetroB --fly-paridad ruta/paridad.txt [ruta/modelos.txt]\n";
+            return EXIT_FAILURE;
+        }
+        Vision::Modelos modelos;
+        if (!modelos.Cargar(argc == 4 ? argv[3] : "vision/modelos_vision.txt")) return EXIT_FAILURE;
+        return Vision::VerificarParidad(modelos, argv[2], std::cout) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     int screenWidth  = 1280;
     int screenHeight = 720;
     InitWindow(screenWidth, screenHeight, "RetroB");
@@ -97,6 +126,17 @@ int main() {
     } cierreVentana;
 
     SetExitKey(KEY_NULL);
+
+    if (loteVision) {
+        LevelData nivel{};
+        Vision::Laboratorio laboratorio;
+        if (!LevelIO::Cargar(rutaFly, nivel) || !nivel.vision ||
+            !laboratorio.Cargar(nivel.jugadorSpawn, *nivel.vision)) return EXIT_FAILURE;
+        Avion avion;
+        const std::string destino = argc > 2 ? argv[2] :
+                                    datosVision ? "ensayos_vision/datos" : "ensayos_vision";
+        return laboratorio.GenerarLote(avion, datosVision, destino) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
 
     if (!UI::Inicializar("assets/fonts/SyneMono-Regular.ttf")) {
 	    TraceLog(LOG_WARNING, "No se pudo cargar la fuente de la interfaz");
@@ -184,6 +224,10 @@ int main() {
     SetTargetFPS(60);
 
     LevelData nivelActual;
+    Vision::Laboratorio laboratorio;
+    std::unique_ptr<Cueva::Demostracion> cueva;
+    std::unique_ptr<Avion> avionLaboratorio;
+    bool naturalLaboratorio = true;
     std::vector<std::unique_ptr<Enemy>> enemigosNivel;
     std::vector<Portal>  portalesNivel;
     std::vector<Portal>  portalesRetornoNivel;
@@ -199,6 +243,8 @@ int main() {
 
     auto EscanearNiveles = [&]() {
         nivelesDisponibles.clear();
+        nivelesDisponibles.push_back(rutaCueva);
+        nivelesDisponibles.push_back(rutaAnillos);
         FilePathList archivos = LoadDirectoryFiles("Levels_editor/levels");
         for (unsigned int i = 0; i < archivos.count; i++) {
             if (IsFileExtension(archivos.paths[i], ".lvl")) {
@@ -206,10 +252,33 @@ int main() {
             }
         }
         UnloadDirectoryFiles(archivos);
+        std::sort(nivelesDisponibles.begin(), nivelesDisponibles.end());
     };
 
     auto CargarNivel = [&](const std::string& ruta) {
-        if (!LevelIO::Cargar(ruta, nivelActual)) return;
+        if (ruta == rutaCueva || ruta == rutaAnillos) {
+            cueva = std::make_unique<Cueva::Demostracion>(ruta == rutaAnillos ? Cueva::Caverna::Anillos : Cueva::Caverna::Laberinto);
+            nivelCargado = true;
+            return;
+        }
+        if (!LevelIO::Cargar(ruta, nivelActual)) {
+            TraceLog(LOG_WARNING, "No se pudo cargar el nivel: %s", ruta.c_str());
+            currentState = LEVEL_SELECT;
+            return;
+        }
+
+        if (nivelActual.vision) {
+            if (!laboratorio.Cargar(nivelActual.jugadorSpawn, *nivelActual.vision)) {
+                TraceLog(LOG_WARNING, "No se pudo inicializar la camara de Fly Demonstration");
+                currentState = LEVEL_SELECT;
+                return;
+            }
+            avionLaboratorio = std::make_unique<Avion>();
+            laboratorio.Iniciar(*avionLaboratorio, Vision::Estimulo::Derecha);
+            naturalLaboratorio = true;
+            nivelCargado = true;
+            return;
+        }
 
         Mapa mapaNivel(nivelActual.tamano, nivelActual.celdas);
         for (int x = 0; x < nivelActual.celdas; x++)
@@ -251,6 +320,24 @@ int main() {
         nivelCompletado   = false;
         nivelCargado      = true;
     };
+
+    if (abrirCueva) {
+        EscanearNiveles();
+        rutaNivelActual = abrirAnillos ? rutaAnillos : rutaCueva;
+        currentState = LEVELS;
+    }
+
+    if (repetirVision) {
+        EscanearNiveles();
+        rutaNivelActual = rutaFly;
+        currentState = LEVELS;
+        CargarNivel(rutaNivelActual);
+        if (!avionLaboratorio || !laboratorio.RepetirArchivo(*avionLaboratorio, argv[2])) {
+            TraceLog(LOG_WARNING, "No se pudo reproducir: %s", argv[2]);
+            return EXIT_FAILURE;
+        }
+        naturalLaboratorio = false;
+    }
 
     Escarabajo escarabajoGigante({-80.0f, 40.0f, -80.0f}, 15.0f);
 
@@ -338,9 +425,30 @@ int main() {
         else if (currentState == LEVELS) {
             if (!nivelCargado) CargarNivel(rutaNivelActual);
 
-            if (IsKeyPressed(KEY_ESCAPE)) { estadoAntesDePausa = LEVELS; currentState = PAUSA; }
-
-            if (nivelCargado && !nivelCompletado) {
+            if (cueva) {
+                if (IsKeyPressed(KEY_ESCAPE)) {
+                    cueva.reset();
+                    nivelCargado = false;
+                    currentState = LEVEL_SELECT;
+                } else {
+                    cueva->Actualizar(dt);
+                }
+            } else if (avionLaboratorio) {
+                if (IsKeyPressed(KEY_ESCAPE)) {
+                    laboratorio.Descargar();
+                    avionLaboratorio.reset();
+                    nivelCargado = false;
+                    currentState = LEVEL_SELECT;
+                } else {
+                    if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_LEFT_SHIFT)) {
+                        naturalLaboratorio = !naturalLaboratorio;
+                    }
+                    laboratorio.Actualizar(*avionLaboratorio, dt);
+                }
+            } else if (nivelCargado && IsKeyPressed(KEY_ESCAPE)) {
+                estadoAntesDePausa = LEVELS;
+                currentState = PAUSA;
+            } else if (nivelCargado && !nivelCompletado) {
                 avion.ActualizarMira(dt, camera, {}, false, screenWidth, screenHeight);
                 for (auto& e : enemigosNivel) {
                     if (e->EstaVivo()) {
@@ -540,7 +648,7 @@ int main() {
         }
 
 	const bool habilitarPostProcesoEnjambre =
-		currentState == LEVELS ||
+		(currentState == LEVELS && !avionLaboratorio && !cueva) ||
 		currentState == FREE_ROOM;
 
 	postProcesoEnjambre.Actualizar(
@@ -620,8 +728,11 @@ int main() {
 				DrawRectangleRec(r, DARKGRAY);
 				DrawRectangleLinesEx(r, 1.0f, SKYBLUE);
 
+				const auto& ruta = nivelesDisponibles[i];
+				const char* nombre = ruta == rutaCueva ? "Fly Cave" : ruta == rutaAnillos ? "Fly Cave - Rings" :
+						std::string_view(GetFileName(ruta.c_str())) == "fly_demonstration.lvl" ? "Fly Demonstration" : ruta.c_str();
 				UI::DibujarTextoCentrado(
-						nivelesDisponibles[i].c_str(),
+						nombre,
 						r,
 						18.0f,
 						WHITE
@@ -637,7 +748,11 @@ int main() {
 				);
 	}
 	else if (dibujarComo_LEVELS) {
-		if (nivelCargado) {
+		if (cueva) {
+			cueva->Dibujar(screenWidth, screenHeight);
+		} else if (avionLaboratorio) {
+			laboratorio.Dibujar(*avionLaboratorio, naturalLaboratorio, screenWidth, screenHeight);
+		} else if (nivelCargado) {
 			ambiente.DibujarCielo(screenWidth, screenHeight);
 			BeginMode3D(camera);
 			mapa.Dibujar3D(ambiente.GetModoNatural());
